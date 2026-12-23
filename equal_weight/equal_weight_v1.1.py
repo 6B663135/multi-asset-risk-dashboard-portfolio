@@ -42,16 +42,40 @@ asset_count = len(asset_list)
 #print("Asset Count:", asset_count)
 #print("Asset List:", asset_list)
 
-'''
-def get_market_caps(asset_list):
-    market_caps = {}
-    for asset in asset_list:
-        ticker = yf.Ticker(asset, session=YF_SESSION)
-        market_cap = ticker.info.get("marketCap", np.nan)
-        if pd.isna(market_cap):
-            fast_info = getattr(ticker, "fast_info", {})
-            market_cap = fast_info.get("market_cap", np.nan)
-        market_caps[asset] = market_cap
-    return market_caps
-'''
 
+# risk-free rate will be taken from FRB St. Louis FRED database, 3-month Treasury Bill rate
+# this rate will depend on the rolling window.
+
+risk_free_url = "https://fred.stlouisfed.org/graph/fredgraph.csv?id=DGS3MO"
+risk_free_response = YF_SESSION.get(risk_free_url, timeout=10)
+risk_free_response.raise_for_status()
+
+risk_free = pd.read_csv(StringIO(risk_free_response.text), parse_dates=["observation_date"], 
+                        index_col="observation_date")
+risk_free.index.name = "Date"
+risk_free = risk_free.rename(columns={"DGS3MO": "Risk_Free_Rate"})
+
+# Converting the risk-free rate from percentage to decimal
+risk_free["Risk_Free_Rate"] = pd.to_numeric(risk_free["Risk_Free_Rate"], errors='coerce') / 100
+risk_free = risk_free.reindex(return_matrix.index).ffill()
+
+#print("Risk-Free Rate Data:")
+#print(risk_free.head())
+
+# Defining the initial warm-up period
+rolling_months = 12
+
+# Calculating equal weights
+equal_weights = np.full(asset_count, 1 / asset_count)
+
+# Determining the backtesting start date
+backtest_start = return_matrix.index.min().to_period("M").start_time \
+                 + pd.DateOffset(months=rolling_months)
+
+# Calculating daily portfolio returns with daily rebalancing
+portfolio_returns = return_matrix.loc[backtest_start:].dot(equal_weights)
+
+# Compounding daily portfolio returns into monthly returns
+monthly_portfolio_returns = (
+    (1 + portfolio_returns).resample("ME").prod(min_count=1) - 1
+)
