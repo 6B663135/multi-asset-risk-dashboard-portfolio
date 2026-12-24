@@ -15,3 +15,195 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+# importing the equal-weighted python files
+import risk_dashboard.EW_risk_dashboard as ew_risk
+import equal_weight.equal_weight_v11 as ew_main
+
+ew = ew_risk.build_dashboard(PROJECT_ROOT)
+print("Equal-Weight Analytics generated successfully")
+
+# Exporting all important data to an Excel file for further analysis and visualization.
+OUTPUT_DIR = PROJECT_ROOT / "output"
+OUTPUT_DIR.mkdir(exist_ok=True)
+
+output_file = OUTPUT_DIR / "EW_risk_dashboard.xlsx"
+
+# Extracting dashboard analytics
+summary = ew["summary"]["Value"]
+daily = ew["daily"]
+monthly = ew["monthly"]
+rolling = ew["rolling"]
+drawdowns = ew["drawdowns"]
+
+# Latest rolling observations
+latest = rolling.iloc[-1]
+
+with pd.ExcelWriter(output_file, engine="xlsxwriter") as writer:
+
+    # Summary sheet - portfolio performance and risk metrics
+    summary_metrics = pd.DataFrame({
+        "Metric": [
+
+            # Portfolio performance
+            "Cumulative Portfolio Return (%)",
+            "Annualized Return - CAGR (%)",
+            "Annualized Arithmetic Return (%)",
+            "Annualized Volatility (%)",
+            "Best Daily Return (%)",
+            "Worst Daily Return (%)",
+            "Best Monthly Return (%)",
+            "Worst Monthly Return (%)",
+            "Positive Months (%)",
+
+            # Risk-adjusted performance
+            "Annualized Sharpe Ratio",
+            "Annualized Sortino Ratio",
+            "Calmar Ratio",
+            "Omega Ratio",
+            "Treynor Ratio (%)",
+            "M-Squared (%)",
+            "M-Squared Differential (pp)",
+
+            # Historical risk measures
+            "Historical Daily VaR 95% (%)",
+            "Historical Daily CVaR 95% (%)",
+            "Historical Daily VaR 99% (%)",
+            "Historical Daily CVaR 99% (%)",
+            "VaR 95% Exception Rate (%)",
+            "Ulcer Index (%)",
+
+            # Benchmark and CAPM analysis
+            "Portfolio Beta",
+            "Annualized Jensen's Alpha (%)",
+            "R-Squared (%)",
+            "Correlation with SPY",
+            "Annualized Tracking Error (%)",
+            "Annualized Information Ratio",
+            "Upside Capture Ratio (%)",
+            "Downside Capture Ratio (%)",
+            "Up/Down Capture Ratio",
+            "Batting Average (%)",
+
+            # Statistical significance
+            "Alpha T-Statistic",
+            "Alpha P-Value",
+            "Beta P-Value",
+            "Alpha Lower 95% CI (%)",
+            "Alpha Upper 95% CI (%)",
+
+            # Distribution analysis
+            "Skewness",
+            "Kurtosis",
+            "Excess Kurtosis",
+            "Jarque-Bera Statistic",
+            "Jarque-Bera P-Value",
+            "Ljung-Box P-Value",
+            "ARCH-LM P-Value",
+
+            # Drawdown analysis
+            "Maximum Drawdown (%)",
+            "Current Drawdown (%)",
+
+            # Diversification
+            "Diversification Ratio",
+            "Effective Number of Holdings",
+
+            # Latest rolling 12-month metrics
+            "Latest Rolling Beta",
+            "Latest Rolling Annualized Alpha (%)",
+            "Latest Rolling Correlation",
+            "Latest Rolling Volatility (%)",
+            "Latest Rolling Tracking Error (%)",
+            "Latest Rolling Information Ratio",
+            "Latest Rolling Sharpe Ratio",
+            "Latest Rolling Sortino Ratio",
+            "Latest Rolling VaR 95% (%)",
+            "Latest Rolling CVaR 95% (%)"
+        ],
+
+        "Value": [
+
+            # Portfolio performance
+            summary["Total_return"] * 100,
+            summary["CAGR"] * 100,
+            summary["Annual_mean"] * 100,
+            summary["Volatility"] * 100,
+            summary["Best_day"] * 100,
+            summary["Worst_day"] * 100,
+            summary["Best_month"] * 100,
+            summary["Worst_month"] * 100,
+            summary["Monthly_win_rate"] * 100,
+
+            # Risk-adjusted performance
+            summary["Sharpe"],
+            summary["Sortino"],
+            summary["Calmar"],
+            summary["Omega"],
+            summary["Treynor"] * 100,
+            summary["M2"] * 100,
+            summary["M2_diff"] * 100,
+
+            # Historical risk measures
+            summary["VaR95"] * 100,
+            summary["CVaR95"] * 100,
+            summary["VaR99"] * 100,
+            summary["CVaR99"] * 100,
+            summary["VaR95_exception_rate"] * 100,
+            summary["Ulcer_index"] * 100,
+
+            # Benchmark and CAPM analysis
+            summary["Beta"],
+            summary["Alpha"] * 100,
+            summary["R_squared"] * 100,
+            summary["Correlation"],
+            summary["Tracking_Error"] * 100,
+            summary["Information_Ratio"],
+            summary["Up_capture_pct"],
+            summary["Down_capture_pct"],
+            summary["Up_down"],
+            summary["Batting_average"] * 100,
+
+            # Statistical significance
+            summary["Alpha_t"],
+            summary["Alpha_p"],
+            summary["Beta_p"],
+            summary["Alpha_low95"] * 100,
+            summary["Alpha_high95"] * 100,
+
+            # Distribution analysis
+            summary["Skew"],
+            summary["Excess_kurtosis"] + 3,
+            summary["Excess_kurtosis"],
+            summary["JB"],
+            summary["JB_p"],
+            summary["Ljung_Box_p10"],
+            summary["ARCH_p10"],
+
+            # Drawdown analysis
+            summary["Max_drawdown"] * 100,
+            daily["Drawdown"].iloc[-1] * 100,
+
+            # Diversification
+            summary["Diversification_ratio"],
+            summary["Effective_holdings"],
+
+            # Latest rolling 12-month metrics
+            latest["Rolling_Beta"],
+            latest["Rolling_Alpha"] * 100,
+            latest["Rolling_Correlation"],
+            latest["Rolling_Volatility"] * 100,
+            latest["Rolling_Tracking_Error"] * 100,
+            latest["Rolling_Information_Ratio"],
+            latest["Rolling_Sharpe"],
+            latest["Rolling_Sortino"],
+            latest["Rolling_VaR95"] * 100,
+            latest["Rolling_CVaR95"] * 100
+        ]
+    })
+
+    summary_metrics.to_excel(
+        writer,
+        sheet_name="Summary Metrics",
+        startrow=2,
+        index=False
+    )
