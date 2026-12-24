@@ -2,7 +2,7 @@
 # Of the 27 assets selected, 25 assets have data from January 1, 2019 to the present date.
 
 # In the equal-weighted portfolio, each asset has a weight of 1/25 = 0.04 or 4% of the total portfolio value.
-# Shorting is allowed. Rolling window of 252 trading days is used to calculate the covariance matrix and the expected returns for each asset.
+# Shorting is not allowed. Rolling window of 252 trading days is used to calculate the covariance matrix and the expected returns for each asset.
 # The optimization is done using the Markowitz mean-variance optimization framework, which maximizes the expected return for a given level of risk or minimizes the risk for a given level of expected return.
 
 import pandas as pd
@@ -93,8 +93,7 @@ for date in return_matrix.loc[backtest_start:].index:
 
     rolling_matrices[date] = rolling_matrix
 
-for date, matrix in list(rolling_matrices.items())[:5]:
-    print(date, matrix.index.min(), matrix.index.max(), matrix.shape)
+
 
 # rolling period volatility
 rolling_volatility = {}
@@ -110,7 +109,57 @@ for date in return_matrix.loc[backtest_start:].index:
     cov_matrix = rolling_matrix.cov() * 252
 
     # annualized portfolio volatility
-    portfolio_volatility = np.sqrt(equal_weights.T @ cov_matrix @ equal_weights)
+    portfolio_volatility = rf.portfolio_vol(equal_weights, cov_matrix)
     rolling_volatility[date] = portfolio_volatility
 
 rolling_volatility = pd.Series(rolling_volatility, name="EW_Volatility")
+
+# to test if it works...
+for date, matrix in list(rolling_matrices.items())[:5]:
+    print(date, matrix.index.min(), matrix.index.max(), matrix.shape)
+
+# cumulative portfolio returns
+cumulative_returns = (1+portfolio_returns).cumprod() - 1
+
+# daily risk-free rate
+daily_risk_free = (1 + risk_free["Risk_Free_Rate"]) ** (1/252) - 1
+daily_risk_free = daily_risk_free.shift(1).reindex(portfolio_returns.index)
+
+excess_returns = portfolio_returns - daily_risk_free
+
+# portfolio weights
+ew_weights = pd.DataFrame({"Asset": asset_list, "Weight": equal_weights})
+
+# daily portfolio result DataFrame
+ew_daily_results = pd.DataFrame({
+    "Portfolio_Return": portfolio_returns,
+    "Cumulative_Return": cumulative_returns,
+    "Risk_Free_Rate": daily_risk_free,
+    "Excess_Return": excess_returns,
+    "Rolling_Volatility": rolling_volatility
+})
+
+# Constructing the monthly portfolio results dataframe
+ew_monthly_results = pd.DataFrame({
+    "Monthly_Return": monthly_portfolio_returns,
+    "Cumulative_Return": cumulative_returns.resample("ME").last()
+})
+ew_monthly_results.index.name = "Date"
+
+# Validating portfolio results before export
+if not np.isclose(equal_weights.sum(), 1):
+    raise ValueError("Portfolio weights do not sum to 1.")
+
+if not np.isfinite(ew_daily_results.to_numpy()).all():
+    raise ValueError("Missing or infinite values detected.")
+
+if not np.isclose((1 + portfolio_returns).prod(),
+    (1 + monthly_portfolio_returns).prod()):
+    raise ValueError("Daily and monthly returns do not reconcile.")
+print("EW portfolio validation passed.")
+
+# Exporting portfolio results
+EW_DIR = PROJECT_ROOT / "equal_weight"
+ew_daily_results.to_csv(EW_DIR / "EW_daily_results_v1.1.csv")
+ew_monthly_results.to_csv(EW_DIR / "EW_monthly_results_v1.1.csv")
+ew_weights.to_csv(EW_DIR / "EW_weights_v1.1.csv", index=False)
