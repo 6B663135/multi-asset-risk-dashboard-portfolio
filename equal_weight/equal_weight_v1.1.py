@@ -79,3 +79,38 @@ portfolio_returns = return_matrix.loc[backtest_start:].dot(equal_weights)
 monthly_portfolio_returns = (
     (1 + portfolio_returns).resample("ME").prod(min_count=1) - 1
 )
+
+# rolling 12 month return matrix
+
+rolling_matrices = {}
+
+for date in return_matrix.loc[backtest_start:].index:
+    window_start = date - pd.DateOffset(months=rolling_months)
+    rolling_matrix = return_matrix.loc[
+        (return_matrix.index >= window_start) &
+        (return_matrix.index < date)
+    ]
+
+    rolling_matrices[date] = rolling_matrix
+
+for date, matrix in list(rolling_matrices.items())[:5]:
+    print(date, matrix.index.min(), matrix.index.max(), matrix.shape)
+
+# rolling period volatility
+rolling_volatility = {}
+
+for date in return_matrix.loc[backtest_start:].index:
+    window_start = date - pd.DateOffset(months=rolling_months)
+    rolling_matrix = return_matrix.loc[
+        (return_matrix.index >= window_start) &
+        (return_matrix.index < date)
+    ].dropna()
+
+    # annualized covariance matrix
+    cov_matrix = rolling_matrix.cov() * 252
+
+    # annualized portfolio volatility
+    portfolio_volatility = np.sqrt(equal_weights.T @ cov_matrix @ equal_weights)
+    rolling_volatility[date] = portfolio_volatility
+
+rolling_volatility = pd.Series(rolling_volatility, name="EW_Volatility")
