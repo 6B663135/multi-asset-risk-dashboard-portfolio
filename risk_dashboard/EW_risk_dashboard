@@ -1,0 +1,108 @@
+import pandas as pd
+import numpy as np
+import math
+import os
+from scipy.optimize import minimize
+import scipy.stats as stats
+from pathlib import Path
+import sys
+import matplotlib.pyplot as plt
+import seaborn as sns
+from main import relevant_functions as rf
+
+# avoid traceback error
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+EW_DIR = PROJECT_ROOT / "equal_weight"
+ASSET_DATA_DIR = PROJECT_ROOT / "asset data"
+
+# import the equal weight portfolio python file
+import equal_weight.equal_weight_v11 as ew 
+
+# importing files from the Equal Weight V1.1 python file
+daily_results = pd.read_csv(EW_DIR / "EW_daily_results_v1.1.csv",
+    index_col=0, parse_dates=True)
+monthly_results = pd.read_csv(EW_DIR / "EW_monthly_results_v1.1.csv", 
+    index_col=0, parse_dates=True)
+weights = pd.read_csv(EW_DIR / "EW_weights_v1.1.csv")
+
+# individual asset returns
+asset_returns = pd.read_csv(ASSET_DATA_DIR / "asset_prices_returns_v1.1.csv",
+    index_col="Date", parse_dates=["Date"]).filter(regex="_Return$")
+
+# extracting portfolio data
+daily_returns = daily_results["Portfolio_Return"]
+monthly_returns = monthly_results["Monthly_Return"]
+excess_returns = daily_results["Excess_Return"]
+risk_free = daily_results["Risk_Free_Rate"]
+rolling_volatility = daily_results["Rolling_Volatility"]
+
+# annualization parameters
+trading_days = 252
+months = 12
+rolling_months = 12
+
+# LIST OF FUNCTIONS OF THE RISK DASHBOARD
+
+# Historical VaR and CVaR (95%)
+
+def historical_var(r, level = 5):
+    if isinstance(r, pd.DataFrame):
+        return r.aggregate(historical_var,level=level)
+    elif isinstance(r, pd.Series):
+        return -np.percentile(r, level)
+    else:
+        raise TypeError("r is expected to be a Series or DataFrame")
+    
+def historical_cvar(r, level = 5):
+    if isinstance(r, pd.Series):
+        is_beyond = r <= -historical_var(r, level=level)
+        return -r[is_beyond].mean()
+    elif isinstance(r, pd.DataFrame):
+        return r.aggregate(historical_cvar, level=level)
+    else:
+        raise TypeError("Expected r to be a Series or DataFrame")
+
+# Annualized portfolio volatility
+
+def portfolio_vol(weights, covmat):
+    return (weights.T @ covmat @ weights) ** 0.5
+
+# Sharpe and sortino ratios
+
+def annualize_rets(r, periods_per_year):
+    compounded_growth = (1 + r).prod()
+    n_periods = r.shape[0]
+    return compounded_growth ** (periods_per_year / n_periods) - 1
+
+def annualize_vol(r, periods_per_year):
+    return r.std() * (periods_per_year ** 0.5)
+
+def sharpe_ratio(r, risk_free_rate, periods_per_year):
+    """
+    Computes the annualized sharpe ratio of a set of returns.
+    """
+    # Convert the annual riskfree rate to per period
+    rf_per_period = (1 + risk_free_rate) ** (1 / periods_per_year) - 1
+    excess_ret = r - rf_per_period
+    ann_ex_ret = annualize_rets(excess_ret, periods_per_year)
+    ann_vol = annualize_vol(r, periods_per_year)
+    if ann_vol == 0:
+        return np.nan
+    return ann_ex_ret / ann_vol
+
+# Annualized sortino ratio
+
+def sortino_ratio(r, riskfree_rate=0.0, periods_per_year=12):
+    rf_per_period = (1 + riskfree_rate) ** (1 / periods_per_year) - 1
+    excess_ret = r - rf_per_period
+    ann_ex_ret = annualize_rets(excess_ret, periods_per_year)
+    downside = excess_ret[excess_ret < 0]
+    downside_dev = downside.std(ddof=0) * (periods_per_year ** 0.5)
+    if downside_dev == 0:
+        return np.nan
+    return ann_ex_ret / downside_dev
+
